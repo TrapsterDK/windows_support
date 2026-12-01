@@ -198,11 +198,24 @@ def _basename(path):
 def _keep_only_children(repository_ctx, directory, child_names):
     if not directory.exists or not directory.is_dir:
         return
-    allowed = {name: True for name in child_names}
+
+    # Package payloads are not consistent about the case of directory names
+    # (e.g. `Include` vs `include`), and extraction on a case-sensitive
+    # filesystem keeps the original spelling. Match case-insensitively and
+    # rename kept entries to the expected spelling, so that the paths used
+    # later (nested pruning, BUILD globs) resolve.
+    expected = {name.lower(): name for name in child_names}
     for entry in directory.readdir():
-        if allowed.get(_basename(entry), False):
-            continue
-        repository_ctx.delete(entry)
+        name = _basename(entry)
+        want = expected.get(name.lower())
+        if want == None:
+            repository_ctx.delete(entry)
+        elif want != name:
+            # Go through a temporary name: on a case-insensitive filesystem the
+            # destination would otherwise already exist.
+            temporary = directory.get_child(want + ".case-fix")
+            repository_ctx.rename(entry, temporary)
+            repository_ctx.rename(temporary, directory.get_child(want))
 
 def _is_dotted_version(name):
     parts = name.split(".")
@@ -498,4 +511,9 @@ msvc_runtime = module_extension(
         }),
     },
     doc = "MSVC runtime extension.",
+)
+
+# Exposed only so that tests can exercise the private helpers.
+msvc_runtime_testing = struct(
+    keep_only_children = _keep_only_children,
 )
