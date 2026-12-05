@@ -331,6 +331,19 @@ def _read_configure_tag(module_ctx):
 
     fail("Missing windows_sdk.configure(...): set windows_sdk.configure(...) in your MODULE.bazel")
 
+def _extension_metadata(module_ctx, repository_name):
+    # The extension only declares the repository from its tags and reads nothing
+    # external, so its result is a function of the tags alone.
+    metadata_kwargs = {"reproducible": True}
+    if module_ctx.root_module_has_non_dev_dependency:
+        metadata_kwargs["root_module_direct_deps"] = [repository_name]
+        metadata_kwargs["root_module_direct_dev_deps"] = []
+    else:
+        metadata_kwargs["root_module_direct_deps"] = []
+        metadata_kwargs["root_module_direct_dev_deps"] = [repository_name]
+
+    return module_ctx.extension_metadata(**metadata_kwargs)
+
 def _windows_sdk_extension_impl(module_ctx):
     config = _read_configure_tag(module_ctx)
 
@@ -343,16 +356,7 @@ def _windows_sdk_extension_impl(module_ctx):
         architectures = config.architectures,
     )
 
-    if module_ctx.root_module_has_non_dev_dependency:
-        return module_ctx.extension_metadata(
-            root_module_direct_deps = [repository_name],
-            root_module_direct_dev_deps = [],
-        )
-    else:
-        return module_ctx.extension_metadata(
-            root_module_direct_deps = [],
-            root_module_direct_dev_deps = [repository_name],
-        )
+    return _extension_metadata(module_ctx, repository_name)
 
 windows_sdk = module_extension(
     implementation = _windows_sdk_extension_impl,
@@ -360,4 +364,9 @@ windows_sdk = module_extension(
         "configure": tag_class(attrs = _WINDOWS_SDK_ATTR),
     },
     doc = "Windows SDK extension backed by public NuGet packages.",
+)
+
+# Exposed only so that tests can exercise the private helpers.
+windows_sdk_testing = struct(
+    extension_metadata = _extension_metadata,
 )
